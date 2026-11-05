@@ -26,7 +26,11 @@ class MainActivity : FlutterActivity() {
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN && event.action == KeyEvent.ACTION_DOWN) {
-            eventSink?.success(System.currentTimeMillis())
+            // Holding the key auto-repeats ACTION_DOWN (repeatCount > 0); only a
+            // fresh press counts, or one long hold would register as 3 presses.
+            if (event.repeatCount == 0) {
+                eventSink?.success(System.currentTimeMillis())
+            }
             return true
         }
         return super.dispatchKeyEvent(event)

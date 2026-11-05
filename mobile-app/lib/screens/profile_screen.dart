@@ -22,6 +22,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
   final _addressController = TextEditingController();
   final _ecNameController  = TextEditingController();
   final _ecNumberController = TextEditingController();
+  final _phoneController   = TextEditingController(text: '—');
 
   String? _bloodGroup;
   String? _ecRelationship;
@@ -51,6 +52,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
     _addressController.dispose();
     _ecNameController.dispose();
     _ecNumberController.dispose();
+    _phoneController.dispose();
     super.dispose();
   }
 
@@ -67,13 +69,20 @@ class _ProfileScreenState extends State<ProfileScreen> {
         _nameController.text    = profile?['full_name']   as String? ?? '';
         _ageController.text     = profile?['age'] != null ? '${profile!['age']}' : '';
         _addressController.text = profile?['home_address'] as String? ?? '';
-        _bloodGroup             = profile?['blood_group']  as String?;
+        // Only preselect values the dropdowns actually offer — an unknown
+        // stored value (e.g. ASCII "A-" vs the "A−" option) trips the
+        // DropdownButton "exactly one item" assertion.
+        final bloodGroup        = profile?['blood_group']  as String?;
+        _bloodGroup             = _bloodGroups.contains(bloodGroup) ? bloodGroup : null;
         _phone = Supabase.instance.client.auth.currentUser?.phone;
+        _phoneController.text   = _phone ?? '—';
 
         if (ec != null) {
           _ecNameController.text   = ec['contact_name']   as String? ?? '';
           _ecNumberController.text = ec['contact_number'] as String? ?? '';
-          _ecRelationship          = ec['relationship']   as String?;
+          final relationship       = ec['relationship']   as String?;
+          _ecRelationship          =
+              _relationships.contains(relationship) ? relationship : null;
         }
         _loading = false;
       });
@@ -224,8 +233,7 @@ class _ProfileScreenState extends State<ProfileScreen> {
                     const SizedBox(height: 16),
                     _field(
                       label: 'Phone',
-                      controller: TextEditingController(
-                          text: _phone ?? '—'),
+                      controller: _phoneController,
                       hint: '',
                       enabled: false,
                     ),

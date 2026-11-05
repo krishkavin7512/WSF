@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'dart:math' as math;
 
@@ -107,7 +108,7 @@ class LocationService {
   // ── Private ──────────────────────────────────────────────────────────────
 
   void _onLocationError(bg.LocationError error) {
-    print('[LocationService] location error: ${error.code} ${error.message}');
+    debugPrint('[LocationService] location error: ${error.code} ${error.message}');
   }
 
   void _onLocation(bg.Location location) {
@@ -117,13 +118,13 @@ class LocationService {
     final double heading  = location.coords.heading;
     final double speed    = location.coords.speed;
 
-    print('[LocationService] fix lat=$lat lng=$lng accuracy=${accuracy}m');
+    debugPrint('[LocationService] fix lat=$lat lng=$lng accuracy=${accuracy}m');
 
     // ── CHECK 1 — Accuracy gate ──────────────────────────────────────────────
     // accuracy is the OS-reported horizontal error radius (m). A negative value
     // means "unknown". Anything worse than the threshold is a network/cell fix.
     if (accuracy < 0 || accuracy > kMaxAccuracyMetres) {
-      print('Rejecting low-accuracy fix: ${accuracy}m');
+      debugPrint('Rejecting low-accuracy fix: ${accuracy}m');
       return;
     }
 
@@ -132,12 +133,12 @@ class LocationService {
       final double jumpKm = _haversineKm(_lastLat!, _lastLng!, lat, lng);
       if (jumpKm > kMaxJumpKm) {
         _consecutiveFarRejects++;
-        print('Rejecting impossible jump: ${jumpKm.toStringAsFixed(1)}km from '
+        debugPrint('Rejecting impossible jump: ${jumpKm.toStringAsFixed(1)}km from '
             'last fix (reject #$_consecutiveFarRejects)');
         if (_consecutiveFarRejects < kReanchorThreshold) {
           return;
         }
-        print('Re-anchoring after $kReanchorThreshold consecutive far fixes.');
+        debugPrint('Re-anchoring after $kReanchorThreshold consecutive far fixes.');
       }
     }
     _consecutiveFarRejects = 0;
@@ -160,10 +161,10 @@ class LocationService {
       double lat, double lng, double heading, double speed, double accuracy) {
     final String? userId = _supabase.auth.currentUser?.id;
     if (userId == null) {
-      print('[LocationService] _writeBeacon: skipping — user not authenticated');
+      debugPrint('[LocationService] _writeBeacon: skipping — user not authenticated');
       return;
     }
-    print('[LocationService] writing beacon: user=$userId lat=$lat lng=$lng');
+    debugPrint('[LocationService] writing beacon: user=$userId lat=$lat lng=$lng');
     _supabase.from('live_locations').upsert(
       {
         'user_id':        userId,
@@ -178,9 +179,9 @@ class LocationService {
       },
       onConflict: 'user_id',
     ).then((_) {
-      print('[LocationService] beacon upsert OK');
+      debugPrint('[LocationService] beacon upsert OK');
     }).catchError((Object e) {
-      print('[LocationService] ❌ beacon upsert FAILED: $e');
+      debugPrint('[LocationService] ❌ beacon upsert FAILED: $e');
     });
   }
 

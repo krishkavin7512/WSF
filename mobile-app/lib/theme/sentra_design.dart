@@ -14,7 +14,7 @@ abstract final class SentraDesign {
   /// Standard card whisper shadow.
   static List<BoxShadow> cardShadow = [
     BoxShadow(
-      color: Colors.black.withOpacity(0.12),
+      color: Colors.black.withValues(alpha: 0.12),
       blurRadius: 16,
       offset: const Offset(0, 4),
     ),
@@ -23,7 +23,7 @@ abstract final class SentraDesign {
   /// Floating / slightly stronger.
   static List<BoxShadow> elevatedShadow = [
     BoxShadow(
-      color: Colors.black.withOpacity(0.16),
+      color: Colors.black.withValues(alpha: 0.16),
       blurRadius: 8,
       offset: const Offset(0, 2),
     ),

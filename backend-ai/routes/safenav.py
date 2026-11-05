@@ -113,7 +113,8 @@ def find_safest_route(start_lat, start_lng, end_lat, end_lng, dynamic_zones):
 
     try:
         print(f"[SafeNav] Directions URL: {url}")
-        response = requests.get(url, params=params)
+        # Without a timeout a stalled Mapbox connection blocks this worker forever.
+        response = requests.get(url, params=params, timeout=(5, 15))
         print(f"[SafeNav] Directions response: {response.status_code}")
         print(f"[SafeNav] Directions body: {response.text[:500]}")
         data = response.json()

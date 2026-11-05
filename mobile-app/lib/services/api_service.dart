@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -11,7 +12,7 @@ class ApiService {
   final String _mapboxToken = dotenv.env['MAPBOX_ACCESS_TOKEN'] ?? '';
 
   ApiService() {
-    print('Backend URL: $_baseUrl');
+    debugPrint('Backend URL: $_baseUrl');
   }
 
   // ---------------------------------------------------------------------------
@@ -26,7 +27,7 @@ class ApiService {
       final rows = response as List<dynamic>;
       return rows;
     } catch (e) {
-      print('❌ Zone Fetch Error (Supabase): $e');
+      debugPrint('❌ Zone Fetch Error (Supabase): $e');
       return [];
     }
   }
@@ -50,10 +51,10 @@ class ApiService {
 
       final response = await query;
       final rows = List<Map<String, dynamic>>.from(response as List);
-      print('Heatmap zones from Supabase: ${rows.length}');
+      debugPrint('Heatmap zones from Supabase: ${rows.length}');
       return rows;
     } catch (e) {
-      print('Heatmap fetch error (Supabase): $e');
+      debugPrint('Heatmap fetch error (Supabase): $e');
       return [];
     }
   }
@@ -67,7 +68,7 @@ class ApiService {
       double startLat, double startLng, double endLat, double endLng) async {
     final userId = Supabase.instance.client.auth.currentUser?.id;
     if (userId == null) {
-      print('⚠️ Route Error: user is not authenticated.');
+      debugPrint('⚠️ Route Error: user is not authenticated.');
       return null;
     }
 
@@ -81,7 +82,7 @@ class ApiService {
         "end_lng": endLng,
         "user_id": userId,
       });
-      print('[ApiService] Route request: $url');
+      debugPrint('[ApiService] Route request: $url');
 
       final response = await http
           .post(
@@ -91,13 +92,13 @@ class ApiService {
           )
           .timeout(const Duration(seconds: 5));
 
-      print('[ApiService] Route response status: ${response.statusCode}');
+      debugPrint('[ApiService] Route response status: ${response.statusCode}');
 
       if (response.statusCode == 200) {
         return jsonDecode(response.body) as Map<String, dynamic>;
       }
     } catch (e) {
-      print('❌ Backend route unavailable ($e) — falling back to Mapbox Directions');
+      debugPrint('❌ Backend route unavailable ($e) — falling back to Mapbox Directions');
     }
 
     // ── 2. Mapbox walking, then driving if no walking route found ─────────────
@@ -108,7 +109,7 @@ class ApiService {
       double startLat, double startLng, double endLat, double endLng,
       {String profile = 'walking'}) async {
     if (_mapboxToken.isEmpty) {
-      print('❌ Mapbox token missing — cannot fall back to directions');
+      debugPrint('❌ Mapbox token missing — cannot fall back to directions');
       return null;
     }
 
@@ -122,11 +123,11 @@ class ApiService {
         '&steps=false',
       );
 
-      print('[ApiService] Mapbox Directions ($profile): $url');
+      debugPrint('[ApiService] Mapbox Directions ($profile): $url');
       final response = await http.get(url).timeout(const Duration(seconds: 10));
 
       if (response.statusCode != 200) {
-        print('❌ Mapbox Directions error: ${response.statusCode} — ${response.body}');
+        debugPrint('❌ Mapbox Directions error: ${response.statusCode} — ${response.body}');
         return null;
       }
 
@@ -136,11 +137,11 @@ class ApiService {
       if (routes == null || routes.isEmpty) {
         final code = data['code'] ?? 'unknown';
         final message = data['message'] ?? 'no routes';
-        print('❌ Mapbox $profile: no routes found (code=$code, message=$message)');
+        debugPrint('❌ Mapbox $profile: no routes found (code=$code, message=$message)');
 
         // Walking failed → retry with driving profile
         if (profile == 'walking') {
-          print('[ApiService] Retrying with driving profile...');
+          debugPrint('[ApiService] Retrying with driving profile...');
           return _mapboxDirectionsFallback(startLat, startLng, endLat, endLng, profile: 'driving');
         }
         return null;
@@ -150,7 +151,7 @@ class ApiService {
       final String geometry = route['geometry'] as String;
       final double duration = (route['duration'] as num).toDouble();
 
-      print('[ApiService] Mapbox $profile: route found (${duration.toInt()}s)');
+      debugPrint('[ApiService] Mapbox $profile: route found (${duration.toInt()}s)');
 
       return {
         'status': 'success',
@@ -168,7 +169,7 @@ class ApiService {
         },
       };
     } catch (e) {
-      print('❌ Mapbox Directions fallback failed: $e');
+      debugPrint('❌ Mapbox Directions fallback failed: $e');
       return null;
     }
   }

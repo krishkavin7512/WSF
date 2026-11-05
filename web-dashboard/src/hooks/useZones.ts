@@ -193,7 +193,8 @@ export function useZones(timeMode: TimeMode = 'all') {
         // @ts-ignore
         const { data, error } = await supabase.from('zones' as any).insert({
             name: newZone.location,
-            risk_level: newZone.severity === 'HIGH' ? 'red' : 'yellow',
+            // Same mapping as seedMissingZones — LOW must not be saved as yellow.
+            risk_level: newZone.severity === 'HIGH' ? 'red' : newZone.severity === 'MODERATE' ? 'yellow' : 'green',
             description: newZone.description || 'Added via Dashboard',
             polygon_geojson: {
                 type: 'Feature',

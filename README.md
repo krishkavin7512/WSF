@@ -33,8 +33,8 @@ The map autonomously learns where crimes happen and draws dynamic risk zones tha
 
 **How it works:**
 - **Database:** PostgreSQL + PostGIS on Supabase stores all incident coordinates as native geometry types
-- **ML Pipeline (`zone_generator.py`):** scikit-learn's DBSCAN clusters raw incident points with a 250m epsilon (macro-zone scale)
-- **Geometry Engine:** `shapely` draws Concave Hulls around clusters, buffers them 50m outward to cover adjacent streets, and stores them as WKT polygons directly in the database
+- **ML Pipeline (`zone_generator.py`):** scikit-learn's DBSCAN (haversine metric) clusters raw incident points with a 150m epsilon and a 3-incident minimum
+- **Geometry Engine:** `shapely` draws Concave Hulls around clusters, buffers them 15m outward to cover the street width, and stores them as GeoJSON polygons (`jsonb`) in the database
 - **Investor Signal:** Scales to any city by ingesting local police FIR data — no manual zone drawing ever needed
 
 ---
@@ -135,12 +135,13 @@ WSF/
 │
 ├── web-dashboard/               # Next.js authority dashboard
 │   └── src/
+│       ├── app/
+│       │   ├── page.tsx                # Renders DashboardPage
+│       │   └── api/heatmap/route.ts    # Proxy to the backend /heatmap
 │       ├── components/
+│       │   ├── DashboardPage.tsx       # Command center: map + live feed sidebar
 │       │   ├── MapView.tsx             # Mapbox tactical map
-│       │   ├── DashboardPage.tsx       # Main command center layout
-│       │   ├── ZoneManagement.tsx      # Zone CRUD interface
-│       │   ├── IncidentsView.tsx       # Live incident feed
-│       │   └── PatrolView.tsx          # Patrol unit tracking
+│       │   └── ui/                     # avatar, switch primitives
 │       ├── hooks/
 │       │   ├── useRealtimeIncidents.ts # Supabase realtime incidents
 │       │   ├── useRealtimeLocations.ts # Supabase realtime locations
@@ -175,9 +176,10 @@ cd sentra
 ```bash
 cd backend-ai
 cp .env.example .env
-# Fill in SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, MAPBOX_ACCESS_TOKEN
+# Fill in SUPABASE_URL, SUPABASE_SERVICE_ROLE_KEY, MAPBOX_ACCESS_TOKEN, SARVAM_API_KEY
 
 pip install -r requirements.txt
+python -m unittest test_ai_assistant   # optional: run the backend tests
 uvicorn main:app --reload --host 0.0.0.0 --port 8000
 ```
 
@@ -215,6 +217,10 @@ npm install
 npm run dev
 ```
 
+### 5. Database
+
+Apply `supabase/migrations/0003_canonical_rebuild.sql` (locally: `supabase db reset`). See [supabase/README.md](supabase/README.md).
+
 ---
 
 ## Key Design Decisions
@@ -236,7 +242,7 @@ Screen-based SOS buttons require looking at the phone. During a physical alterca
 ## Privacy & Security
 
 - All audio classification runs locally on-device — no audio is ever transmitted to any server
-- Location data is encrypted in transit and only written to Supabase during an active trip session
+- Location data is encrypted in transit. While signed in, the app keeps the user's latest position in `live_locations` (one row per user, shown on the authority dashboard) and removes it on sign-out; full location history (`trip_pings`) is only recorded during an active trip session
 - User authentication uses OTP-based SMS login — no passwords are stored
 - The backend uses Supabase Service Role keys exclusively for ML pipeline writes, bypassing RLS only where architecturally necessary
 

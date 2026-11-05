@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -27,21 +28,21 @@ class MapboxService {
       '&types=poi,address,place,neighborhood,locality,district',
     );
 
-    print('[MapboxService] Suggest URL: $url');
+    debugPrint('[MapboxService] Suggest URL: $url');
 
     try {
       final response = await http.get(url);
-      print('[MapboxService] Suggest status: ${response.statusCode}');
-      print('[MapboxService] Suggest body: ${response.body}');
+      debugPrint('[MapboxService] Suggest status: ${response.statusCode}');
+      debugPrint('[MapboxService] Suggest body: ${response.body}');
 
       if (response.statusCode != 200) {
-        print('[MapboxService] Suggest error: ${response.statusCode} ${response.body}');
+        debugPrint('[MapboxService] Suggest error: ${response.statusCode} ${response.body}');
         return [];
       }
 
       final data = jsonDecode(response.body);
       final suggestions = data['suggestions'] as List? ?? [];
-      print('[MapboxService] Suggest results count: ${suggestions.length}');
+      debugPrint('[MapboxService] Suggest results count: ${suggestions.length}');
 
       return suggestions.map<Map<String, dynamic>>((s) => {
         'name': s['name'] ?? '',
@@ -49,7 +50,7 @@ class MapboxService {
         'mapbox_id': s['mapbox_id'] ?? '',
       }).toList();
     } catch (e) {
-      print('[MapboxService] Suggest exception: $e');
+      debugPrint('[MapboxService] Suggest exception: $e');
       return [];
     }
   }
@@ -60,7 +61,7 @@ class MapboxService {
     String mapboxId, {
     required String sessionToken,
   }) async {
-    print('[MapboxService] Selected mapbox_id: $mapboxId');
+    debugPrint('[MapboxService] Selected mapbox_id: $mapboxId');
 
     final url = Uri.parse(
       'https://api.mapbox.com/search/searchbox/v1/retrieve/$mapboxId'
@@ -70,10 +71,10 @@ class MapboxService {
 
     try {
       final response = await http.get(url);
-      print('[MapboxService] Retrieve status: ${response.statusCode}');
+      debugPrint('[MapboxService] Retrieve status: ${response.statusCode}');
 
       if (response.statusCode != 200) {
-        print('[MapboxService] Retrieve error: ${response.statusCode} ${response.body}');
+        debugPrint('[MapboxService] Retrieve error: ${response.statusCode} ${response.body}');
         return null;
       }
 
@@ -86,7 +87,7 @@ class MapboxService {
 
       final double lng = (coords[0] as num).toDouble();
       final double lat = (coords[1] as num).toDouble();
-      print('[MapboxService] Retrieved coords: $lat, $lng');
+      debugPrint('[MapboxService] Retrieved coords: $lat, $lng');
 
       return {
         'lng': lng,
@@ -95,7 +96,7 @@ class MapboxService {
         'full_address': props['full_address'] ?? props['place_formatted'] ?? '',
       };
     } catch (e) {
-      print('[MapboxService] Retrieve exception: $e');
+      debugPrint('[MapboxService] Retrieve exception: $e');
       return null;
     }
   }

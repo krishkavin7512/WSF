@@ -23,6 +23,7 @@ import 'package:flutter/services.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 import 'dart:io' show Platform;
 import 'profile_screen.dart';
+import '../repositories/profile_repository.dart';
 // AI integration — isolated service + overlay (do not modify api_service.dart)
 import 'package:mobile_app/services/ai_api_service.dart';
 import 'package:mobile_app/screens/chat_overlay.dart';
@@ -114,6 +115,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   final List<DateTime> _volumeDownPresses = [];
   bool _isImmediateSosDispatching = false;
 
+  // SOS SMS recipient: the user's saved emergency contact, cached up front so
+  // an SOS never waits on the network. The fallback is only used when no
+  // contact is on record (e.g. onboarding check was skipped while offline).
+  static const String _fallbackEmergencyNumber = "+919940903891";
+  String? _emergencyContactNumber;
+
   // ✅ NEW: Zone Logic Variables
   List<dynamic> _activeZones = [];
   List<Map<String, dynamic>> _safeHavens = [];
@@ -154,8 +161,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     _startController.text = "Current Location";
     _initAudioSentinel();
     _initVolumeDownOverride();
-    _ensureProfile(); // upsert profile row so display is always fresh for this user
+    _ensureProfile(); // create the profile row if it doesn't exist yet
+    _loadEmergencyContact();
     _requestPermissions().then((_) => _initBackgroundTracking());
+  }
+
+  Future<void> _loadEmergencyContact() async {
+    final userId = Supabase.instance.client.auth.currentUser?.id;
+    if (userId == null) return;
+    try {
+      final contact =
+          await ProfileRepository.instance.fetchEmergencyContact(userId);
+      final number = contact?['contact_number'] as String?;
+      if (number != null && number.isNotEmpty) {
+        _emergencyContactNumber = number;
+      }
+    } catch (e) {
+      debugPrint('[SOS] Could not load emergency contact: $e');
+    }
   }
 
   @override
@@ -189,9 +212,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     ].request();
   }
 
-  /// Upserts the profiles row from live auth metadata every time HomeScreen mounts.
-  /// Ensures the display name/phone is always current for the logged-in user,
-  /// and creates the row for users who signed up before the auth trigger existed.
+  /// Creates the profiles row from auth metadata for users who signed up
+  /// before the auth trigger existed. An existing row is left untouched —
+  /// overwriting it would revert a name edited on the Profile screen back to
+  /// the (stale) signup metadata on every launch.
   Future<void> _ensureProfile() async {
     final user = Supabase.instance.client.auth.currentUser;
     if (user == null) return;
@@ -200,15 +224,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       'id': user.id,
       'full_name': metaName,
       'phone': user.phone,
-    }, onConflict: 'id').catchError((_) {});
+    }, onConflict: 'id', ignoreDuplicates: true).catchError((_) {});
   }
 
   void _initAudioSentinel() async {
     await _audioSentinel.initialize();
     _audioSentinel.onDangerDetected = (event, confidence) async {
-      print('=== AUDIO DANGER DETECTED ===');
-      print('Label: $event');
-      print('Confidence: $confidence');
+      debugPrint('=== AUDIO DANGER DETECTED ===');
+      debugPrint('Label: $event');
+      debugPrint('Confidence: $confidence');
 
       // Write incident to Supabase — once per 30 s max (sustained sounds re-trigger).
       final now = DateTime.now();
@@ -220,31 +244,33 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
       if (cooledDown && userId != null) {
         _lastAudioIncidentAt = now;
-        print('[AudioSentinel] Writing incident to Supabase...');
+        // Real GPS position, not a searched route origin.
+        final cached = LocationService().getCurrentLocation();
+        debugPrint('[AudioSentinel] Writing incident to Supabase...');
         try {
           final insertResult = await supabase.from('incidents').insert({
             'user_id':      userId,
             'source':       'audio',
             'severity':     'high',
             'status':       'open',
-            'latitude':     _startLat,
-            'longitude':    _startLng,
+            'latitude':     cached?.lat ?? _startLat,
+            'longitude':    cached?.lng ?? _startLng,
             'notes':        'Audio threat detected: $event (${(confidence * 100).toStringAsFixed(0)}% confidence)',
             'display_name': supabase.auth.currentUser?.userMetadata?['full_name'] ?? 'SENTRA user',
           }).select('id').single();
           _activeAudioIncidentId = insertResult['id'] as String?;
-          print('[AudioSentinel] Incident written OK (id: $_activeAudioIncidentId)');
+          debugPrint('[AudioSentinel] Incident written OK (id: $_activeAudioIncidentId)');
         } catch (e) {
-          print('[AudioSentinel] ❌ Incident write FAILED: $e');
+          debugPrint('[AudioSentinel] ❌ Incident write FAILED: $e');
         }
         // Show overlay only after a confirmed insert, and never stack them.
         if (mounted && ModalRoute.of(context)?.isCurrent == true && !_audioAlertShowing) {
           _showAudioAlert(event, confidence);
         }
       } else if (userId == null) {
-        print('[AudioSentinel] ⚠️ No authenticated user — incident not written');
+        debugPrint('[AudioSentinel] ⚠️ No authenticated user — incident not written');
       } else {
-        print('[AudioSentinel] Cooldown active — skipping duplicate');
+        debugPrint('[AudioSentinel] Cooldown active — skipping duplicate');
       }
     };
     _audioSentinel.startListening();
@@ -273,9 +299,9 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             'status':      'resolved',
             'resolved_at': DateTime.now().toUtc().toIso8601String(),
           }).eq('id', incidentId);
-          print('[AudioSentinel] Incident $incidentId resolved');
+          debugPrint('[AudioSentinel] Incident $incidentId resolved');
         } catch (e) {
-          print('[AudioSentinel] ❌ Resolve failed: $e');
+          debugPrint('[AudioSentinel] ❌ Resolve failed: $e');
         }
         if (mounted) setState(() => _activeAudioIncidentId = null);
       }
@@ -293,11 +319,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           _volumeButtonChannel.receiveBroadcastStream().listen(
         (_) => _onVolumeDownPressed(),
         onError: (error) {
-          print('Volume button listener error: $error');
+          debugPrint('Volume button listener error: $error');
         },
       );
     } catch (e) {
-      print('Hardware buttons error: $e');
+      debugPrint('Hardware buttons error: $e');
     }
   }
 
@@ -419,7 +445,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       LocationComponentSettings(
         enabled: true,
         pulsingEnabled: true,
-        pulsingColor: Colors.blueAccent.value,
+        pulsingColor: Colors.blueAccent.toARGB32(),
         pulsingMaxRadius: 30.0,
       ),
     );
@@ -468,11 +494,11 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
         // Render Red Zones with 40% Opacity
         int activeFillColor = severity == 'yellow'
-            ? Colors.amber.withOpacity(0.40).value
-            : Colors.red.withOpacity(0.40).value;
+            ? Colors.amber.withValues(alpha: 0.40).toARGB32()
+            : Colors.red.withValues(alpha: 0.40).toARGB32();
         int activeStrokeColor = severity == 'yellow'
-            ? Colors.amber.withOpacity(0.8).value
-            : Colors.red.withOpacity(0.8).value;
+            ? Colors.amber.withValues(alpha: 0.8).toARGB32()
+            : Colors.red.withValues(alpha: 0.8).toARGB32();
 
         final rawBoundary = zone['boundary'];
         final boundary = rawBoundary is String
@@ -564,7 +590,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         );
       }
     } catch (e) {
-      print('[Deterrent] Error: $e');
+      debugPrint('[Deterrent] Error: $e');
       if (mounted) {
         ScaffoldMessenger.of(context).showSnackBar(
           const SnackBar(content: Text('Deterrent failed. Triggering SOS.')),
@@ -595,7 +621,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
     bool isSafe = await showGeneralDialog<bool>(
           context: context,
           barrierDismissible: false,
-          barrierColor: Colors.black.withOpacity(0.95),
+          barrierColor: Colors.black.withValues(alpha: 0.95),
           transitionDuration: const Duration(milliseconds: 300),
           pageBuilder: (context, anim1, anim2) {
             return DriftSosOverlay(dangerReason: dangerReason);
@@ -610,7 +636,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
             .from('trips')
             .update({'status': 'sos'}).eq('id', _activeTripId as String);
       } catch (e) {
-        print("Failed to dispatch SOS to Db: $e");
+        debugPrint("Failed to dispatch SOS to Db: $e");
       }
       _handleSosSequence(
           triggerReason: dangerReason ?? "No response after straying from expected route.");
@@ -626,6 +652,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ) ??
         false;
 
+    if (!mounted) return;
     if (shouldSend) {
       _launchSmsApp();
     } else {
@@ -638,10 +665,15 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _launchSmsApp() async {
-    const String emergencyNumber = "+919940903891";
-    // ✅ Updated to send actual coordinates if available
+    final String emergencyNumber =
+        _emergencyContactNumber ?? _fallbackEmergencyNumber;
+    // Prefer the last filtered GPS fix: _startLat/_startLng can hold a
+    // searched origin rather than where the user actually is.
+    final cached = LocationService().getCurrentLocation();
+    final double lat = cached?.lat ?? _startLat;
+    final double lng = cached?.lng ?? _startLng;
     final String message =
-        "SOS! I need help. My current location is: https://maps.google.com/?q=$_startLat,$_startLng";
+        "SOS! I need help. My current location is: https://maps.google.com/?q=$lat,$lng";
 
     ScaffoldMessenger.of(context).showSnackBar(
       const SnackBar(
@@ -650,14 +682,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       ),
     );
 
+    // Build the query by hand: `queryParameters` encodes spaces as '+', which
+    // many SMS apps show literally ("SOS!+I+need+help").
     final Uri smsUri = Uri(
       scheme: 'sms',
       path: emergencyNumber,
-      queryParameters: <String, String>{'body': message},
+      query: 'body=${Uri.encodeComponent(message)}',
     );
     if (await canLaunchUrl(smsUri)) {
       await launchUrl(smsUri);
     } else {
+      if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
           content: Text("Could not launch SMS app."),
@@ -757,7 +792,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         query,
         sessionToken: _searchSessionToken,
       );
-      print(
+      debugPrint(
           '[HomeScreen] Results count: ${results.length} for query: "$query"');
       if (mounted) {
         setState(() {
@@ -832,7 +867,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         geometry: Point(coordinates: Position(lng, lat)),
         iconImage: "marker-15",
         iconSize: 2.5,
-        iconColor: Colors.redAccent.value,
+        iconColor: Colors.redAccent.toARGB32(),
       ),
     );
 
@@ -842,13 +877,13 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
 
   Future<void> _fetchAndDrawRoute(double endLat, double endLng, {bool isPreview = false}) async {
     if (_isRouteFetching) {
-      print('[Route] Skipping — fetch already in progress');
+      debugPrint('[Route] Skipping — fetch already in progress');
       return;
     }
     setState(() => _isRouteFetching = true);
 
-    print('[Route] Origin: $_startLat, $_startLng');
-    print('[Route] Destination: $endLat, $endLng');
+    debugPrint('[Route] Origin: $_startLat, $_startLng');
+    debugPrint('[Route] Destination: $endLat, $endLng');
 
     try {
     if (!mounted) return;  // finally still runs — _isRouteFetching cleared
@@ -900,7 +935,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       _polylineManager?.create(
         PolylineAnnotationOptions(
           geometry: LineString(coordinates: routeGeometry),
-          lineColor: routeColor.value,
+          lineColor: routeColor.toARGB32(),
           lineWidth: 4.0,
           lineJoin: LineJoin.ROUND,
         ),
@@ -1037,7 +1072,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
           }
         }
       } catch (e) {
-        print('[SafeHavens] Failed to fetch $category: $e');
+        debugPrint('[SafeHavens] Failed to fetch $category: $e');
       }
     }
 
@@ -1087,8 +1122,8 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         _startLng >= 80.0 && _startLng <= 80.4) {
       city = 'chennai';
     }
-    print('Current location: $_startLat, $_startLng');
-    print('Detected city: $city');
+    debugPrint('Current location: $_startLat, $_startLng');
+    debugPrint('Detected city: $city');
     final zones = await _apiService.getHeatmapZones(
       city: city,
       hour: DateTime.now().hour,
@@ -1099,10 +1134,10 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
   }
 
   Future<void> _renderHeatmap() async {
-    print('CircleAnnotationManager (polygon): $_heatmapManager');
-    print('Rendering ${_heatmapZones.length} heatmap zones');
+    debugPrint('CircleAnnotationManager (polygon): $_heatmapManager');
+    debugPrint('Rendering ${_heatmapZones.length} heatmap zones');
     if (_heatmapManager == null) {
-      print('ERROR: _heatmapManager is null — skipping render');
+      debugPrint('ERROR: _heatmapManager is null — skipping render');
       return;
     }
     await _heatmapManager!.deleteAll();
@@ -1113,7 +1148,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
       final double lat = ((zone['latitude'] ?? zone['center_lat']) as num).toDouble();
       final double lng = ((zone['longitude'] ?? zone['center_lng']) as num).toDouble();
       final double radiusM = (zone['radius_m'] as num).toDouble();
-      print('  zone: lat=$lat lng=$lng radius=${radiusM}m level=${zone['risk_level']}');
+      debugPrint('  zone: lat=$lat lng=$lng radius=${radiusM}m level=${zone['risk_level']}');
       final String level = zone['risk_level'] as String? ?? 'medium';
       final int fillColor = level == 'high'
           ? Colors.red.withValues(alpha: 0.25).toARGB32()
@@ -1641,12 +1676,12 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                     height: 40,
                     child: ElevatedButton(
                       onPressed: _isRouteFetching ? null : () async {
-                        print('=== START JOURNEY TAPPED ===');
+                        debugPrint('=== START JOURNEY TAPPED ===');
                         final supabase = Supabase.instance.client;
-                        print('User ID: ${supabase.auth.currentUser?.id}');
-                        print('Start: $_startLat, $_startLng');
-                        print('Dest: $_destLat, $_destLng');
-                        print('Active trip before insert: $_activeTripId');
+                        debugPrint('User ID: ${supabase.auth.currentUser?.id}');
+                        debugPrint('Start: $_startLat, $_startLng');
+                        debugPrint('Dest: $_destLat, $_destLng');
+                        debugPrint('Active trip before insert: $_activeTripId');
                         if (_pendingRouteData != null) {
                           // Route already drawn in preview — just activate it
                           setState(() {
@@ -1662,7 +1697,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                         }
                         if (supabase.auth.currentUser != null) {
                           try {
-                            print('Attempting trips insert...');
+                            debugPrint('Attempting trips insert...');
                             final tripResponse = await supabase
                                 .from('trips')
                                 .insert({
@@ -1674,17 +1709,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                                 })
                                 .select('id')
                                 .single();
-                            print('Trip insert success: $tripResponse');
+                            debugPrint('Trip insert success: $tripResponse');
                             final String tripId = tripResponse['id'] as String;
                             setState(() { _activeTripId = tripId; });
-                            print('Trip created: $tripId');
+                            debugPrint('Trip created: $tripId');
                             GeofenceService().startTripTracker(tripId, _currentRouteGeometry);
                           } catch (e) {
-                            print('Trip insert FAILED: $e');
-                            print('Trip insert error type: ${e.runtimeType}');
+                            debugPrint('Trip insert FAILED: $e');
+                            debugPrint('Trip insert error type: ${e.runtimeType}');
                           }
                         } else {
-                          print('Trip insert skipped — user not authenticated');
+                          debugPrint('Trip insert skipped — user not authenticated');
                         }
                       },
                       style: ElevatedButton.styleFrom(
@@ -1842,17 +1877,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                   Expanded(
                     child: ElevatedButton(
                       onPressed: () async {
+                        GeofenceService().stopTripTracker();
                         if (_activeTripId != null) {
-                          await Supabase.instance.client
-                              .from('trips')
-                              .update({
-                                'status': 'completed',
-                                'updated_at': DateTime.now().toIso8601String(),
-                              })
-                              .eq('id', _activeTripId!);
+                          // A failed write (e.g. offline) must not leave the
+                          // trip stuck active on the device.
+                          try {
+                            await Supabase.instance.client
+                                .from('trips')
+                                .update({
+                                  'status': 'completed',
+                                  'updated_at': DateTime.now().toIso8601String(),
+                                })
+                                .eq('id', _activeTripId!);
+                          } catch (e) {
+                            debugPrint('Failed to close trip: $e');
+                          }
+                          if (!mounted) return;
                           setState(() { _activeTripId = null; });
                         }
-                        GeofenceService().stopTripTracker();
                         setState(() {
                           _isRouteActive = false;
                           _isTracking = false;
@@ -1892,18 +1934,24 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                             _polylineManager?.deleteAll();
                             _pointManager?.deleteAll();
                           });
+                          GeofenceService().stopTripTracker();
                           if (_activeTripId != null) {
-                            print('Trip ended: $_activeTripId');
-                            await Supabase.instance.client
-                                .from('trips')
-                                .update({
-                                  'status': 'completed',
-                                  'updated_at': DateTime.now().toIso8601String(),
-                                })
-                                .eq('id', _activeTripId!);
+                            debugPrint('Trip ended: $_activeTripId');
+                            try {
+                              await Supabase.instance.client
+                                  .from('trips')
+                                  .update({
+                                    'status': 'completed',
+                                    'updated_at': DateTime.now().toIso8601String(),
+                                  })
+                                  .eq('id', _activeTripId!);
+                            } catch (e) {
+                              debugPrint('Failed to close trip: $e');
+                            }
+                            if (!mounted) return;
                             setState(() { _activeTripId = null; });
                           }
-                          GeofenceService().stopTripTracker();
+                          if (!mounted) return;
                           ScaffoldMessenger.of(context).showSnackBar(
                               const SnackBar(
                                   content: Text("Arrived. Trip Ended.")));
@@ -2031,7 +2079,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                       color: Colors.grey[200],
                       boxShadow: [
                         BoxShadow(
-                          color: Colors.black.withOpacity(0.05),
+                          color: Colors.black.withValues(alpha: 0.05),
                           blurRadius: 10,
                           offset: const Offset(0, 4),
                         ),
@@ -2087,7 +2135,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
                               borderRadius: BorderRadius.circular(25),
                               boxShadow: [
                                 BoxShadow(
-                                  color: Colors.black.withOpacity(0.12),
+                                  color: Colors.black.withValues(alpha: 0.12),
                                   blurRadius: 8,
                                   offset: const Offset(0, 2),
                                 ),
@@ -2169,7 +2217,7 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         decoration: BoxDecoration(
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withOpacity(0.05),
+              color: Colors.black.withValues(alpha: 0.05),
               blurRadius: 20,
               offset: const Offset(0, -5),
             ),
@@ -2189,14 +2237,17 @@ class _HomeScreenState extends State<HomeScreen> with TickerProviderStateMixin {
         ),
         unselectedLabelStyle: GoogleFonts.inter(fontSize: 12),
         onTap: (index) {
-          setState(() => _navIndex = index);
+          // SOS and Profile are actions, not destinations: the map stays the
+          // selected tab so neither remains highlighted after returning.
           if (index == 1) {
             _handleSosSequence();
           } else if (index == 2) {
             Navigator.push(
               context,
               MaterialPageRoute(builder: (_) => const ProfileScreen()),
-            );
+            ).then((_) => _loadEmergencyContact()); // contact may have been edited
+          } else {
+            setState(() => _navIndex = index);
           }
         },
         items: [
@@ -2435,11 +2486,11 @@ class _SosCountdownDialogState extends State<SosCountdownDialog>
                       height: 180 + (_controller.value * 20),
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: Colors.white.withOpacity(
+                        color: Colors.white.withValues(alpha: 
                           0.12 - (_controller.value * 0.06),
                         ),
                         border: Border.all(
-                          color: Colors.white.withOpacity(0.35),
+                          color: Colors.white.withValues(alpha: 0.35),
                           width: 1,
                         ),
                       ),

@@ -3,9 +3,12 @@ import sys
 import unittest
 from unittest.mock import patch, MagicMock
 
-# Set up dummy environment variables for imports
+# Set up dummy environment variables for imports. main.py hard-fails without
+# the Supabase pair; creating the client makes no network call, so dummies work.
 os.environ["MAPBOX_ACCESS_TOKEN"] = "pk.dummy_mapbox_token"
 os.environ["SARVAM_API_KEY"] = "dummy_sarvam_key"
+os.environ.setdefault("SUPABASE_URL", "http://localhost:54321")
+os.environ.setdefault("SUPABASE_SERVICE_ROLE_KEY", "dummy.service.role-key")
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
@@ -119,6 +122,24 @@ class TestAIAssistantEndpoints(unittest.TestCase):
             "audio_base64": "base64data"
         })
 
+    @patch("routes.ai_assistant.reverse_geocode")
+    @patch("routes.ai_assistant.generate_text")
+    @patch("routes.ai_assistant.generate_tts")
+    def test_deterrent_survives_llm_failure(self, mock_tts, mock_text, mock_geocode):
+        # The panic button must still speak if the LLM call itself errors out.
+        from fastapi import HTTPException
+        mock_geocode.return_value = "Main St"
+        mock_text.side_effect = HTTPException(status_code=502, detail="upstream down")
+        mock_tts.return_value = "base64data"
+
+        response = client.post(
+            "/ai/deterrent",
+            json={"lat": 17.3, "lng": 78.4, "language": "en-IN"}
+        )
+        self.assertEqual(response.status_code, 200)
+        self.assertIn("Main St", response.json()["script"])
+        self.assertEqual(response.json()["audio_base64"], "base64data")
+
 class TestRiskEngineSafeSpots(unittest.TestCase):
     """Locks the new nearby-safe-spot scan that powers location-aware chat."""
 
@@ -144,6 +165,12 @@ class TestRiskEngineSafeSpots(unittest.TestCase):
         # Spots must be ranked safest-first (ascending risk score).
         scores = [s["risk_score"] for s in spots]
         self.assertEqual(scores, sorted(scores))
+
+    def test_route_risk_empty_has_same_keys(self):
+        # safenav.py reads these keys unconditionally.
+        empty = self.engine.get_route_risk([])
+        normal = self.engine.get_route_risk([[78.45, 17.44], [78.451, 17.441]])
+        self.assertEqual(set(empty), set(normal))
 
 
 if __name__ == "__main__":

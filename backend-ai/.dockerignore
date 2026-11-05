@@ -1,0 +1,13 @@
+# Secrets must come from docker-compose / the host environment, never the image.
+# (main.py calls load_dotenv(override=True), so a baked-in .env would also
+# override the SUPABASE_URL that docker-compose sets for the container.)
+.env
+.env.*
+!.env.example
+
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+env/
+.pytest_cache/

@@ -85,8 +85,10 @@ class _AuthShellState extends State<AuthShell> {
       if (!mounted) return;
 
       if (data.session == null && _session != null) {
-        // Session ended — clear live-location beacon and stop tracking.
-        LocationService().clearLocation();
+        // Session ended — stop tracking. The beacon can't be cleared here: the
+        // session is already gone and RLS only lets the owner delete it, so
+        // ProfileScreen._signOut clears it *before* signing out.
+        LocationService().dispose();
         setState(() {
           _session = null;
           _step = _OnboardingStep.complete; // reset; LoginScreen doesn't use it

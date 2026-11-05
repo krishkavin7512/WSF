@@ -1,6 +1,6 @@
 from datetime import datetime
 
-from fastapi import APIRouter
+from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel
 from risk_engine import get_engine
 from services.sarvam_client import generate_text, generate_tts, reverse_geocode
@@ -192,13 +192,17 @@ def trigger_deterrent(request: DeterrentRequest):
     )
     # NOTE: keep the default (generous) max_tokens — sarvam-30b is a reasoning
     # model and a tiny budget would leave no room for the actual script.
-    script = generate_text(script_prompt, system=dispatch_system)
+    try:
+        script = generate_text(script_prompt, system=dispatch_system)
+    except HTTPException as exc:
+        print(f"[Deterrent] LLM call failed: {exc.detail}")
+        script = ""
 
-    # The panic button must NEVER produce silence. If the LLM over-reasoned and
-    # returned nothing, fall back to a deterministic English dispatch line so TTS
-    # always has something authoritative to speak.
+    # The panic button must NEVER produce silence. If the LLM failed or
+    # over-reasoned and returned nothing, fall back to a deterministic English
+    # dispatch line so TTS always has something authoritative to speak.
     if not script:
-        print("[Deterrent] LLM returned empty script; using deterministic fallback.")
+        print("[Deterrent] No usable LLM script; using deterministic fallback.")
         script = (
             f"Attention all units, this is dispatch — respond immediately to "
             f"{address}, we have a critical emergency in progress, all available "

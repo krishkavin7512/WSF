@@ -77,6 +77,8 @@ $RECYCLE.BIN/
 **/web-dashboard/.env.production.local
 **/web-dashboard/npm-debug.log*
 **/web-dashboard/yarn-error.log*
+**/web-dashboard/*.tsbuildinfo
+**/web-dashboard/next-env.d.ts
 
 # =========================
 # IDEs & EDITORS

@@ -3,8 +3,8 @@ import numpy as np
 from dotenv import load_dotenv
 from supabase import create_client, Client
 from sklearn.cluster import DBSCAN
-from shapely.geometry import MultiPoint
-from shapely import wkt, concave_hull
+from shapely.geometry import MultiPoint, mapping
+from shapely import concave_hull
 
 # Load environment variables from backend-ai/.env
 load_dotenv(os.path.join(os.path.dirname(__file__), '..', '.env'))
@@ -78,8 +78,6 @@ def generate_dynamic_zones():
         buffered_hull = hull.buffer(buffer_degrees)
 
         if buffered_hull.geom_type in ['Polygon', 'MultiPolygon']:
-            from shapely.geometry import mapping
-
             # Risk level based on how many incidents formed this cluster
             cluster_size = len(cluster_pts)
             if cluster_size >= 6:
@@ -94,20 +92,34 @@ def generate_dynamic_zones():
                 "boundary": mapping(buffered_hull),
             })
 
-    # Clear old generated zones (delete all, then reinsert)
-    print("Deleting prior generated risk zones...")
-    try:
-        supabase.table("dynamic_zones").delete().neq("id", "00000000-0000-0000-0000-000000000000").execute()
-    except Exception as e:
-        print(f"ERROR deleting old zones: {e}")
+    if not insert_payload:
+        print("INFO: No polygon hulls produced; keeping existing zones.")
+        return
 
-    if insert_payload:
-        print(f"Inserting {len(insert_payload)} new dynamic zone(s) into database...")
+    # Insert the new zones first, then delete only the previous ones. A failed
+    # insert therefore never leaves the map with zero zones, and a failed delete
+    # can't pile duplicates on top of a fresh set.
+    old_ids = [
+        row["id"]
+        for row in (supabase.table("dynamic_zones").select("id").execute().data or [])
+    ]
+
+    print(f"Inserting {len(insert_payload)} new dynamic zone(s) into database...")
+    try:
+        supabase.table("dynamic_zones").insert(insert_payload).execute()
+    except Exception as e:
+        print(f"ERROR inserting new zones (previous zones left intact): {e}")
+        return
+
+    if old_ids:
+        print(f"Deleting {len(old_ids)} prior generated risk zone(s)...")
         try:
-            supabase.table("dynamic_zones").insert(insert_payload).execute()
-            print("SUCCESS! Dynamic Risk Zones updated.")
+            supabase.table("dynamic_zones").delete().in_("id", old_ids).execute()
         except Exception as e:
-            print(f"ERROR inserting new zones: {e}")
+            print(f"ERROR deleting old zones: {e}")
+            return
+
+    print("SUCCESS! Dynamic Risk Zones updated.")
 
 
 if __name__ == "__main__":

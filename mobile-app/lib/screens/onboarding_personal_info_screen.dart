@@ -132,7 +132,7 @@ class _OnboardingPersonalInfoScreenState
                       const _FieldLabel('Blood group'),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
-                        value: _selectedBloodGroup,
+                        initialValue: _selectedBloodGroup,
                         decoration: const InputDecoration(hintText: 'Select'),
                         style: SentraDesign.body(color: SentraDesign.uberBlack),
                         items: _bloodGroups
@@ -194,8 +194,8 @@ class _OnboardingPersonalInfoScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: const [
+          const Row(
+            children: [
               _StepDot(active: true),
               SizedBox(width: 6),
               _StepDot(active: false),

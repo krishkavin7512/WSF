@@ -151,7 +151,7 @@ class _OnboardingEmergencyContactScreenState
                       const _FieldLabel('Relationship'),
                       const SizedBox(height: 8),
                       DropdownButtonFormField<String>(
-                        value: _selectedRelationship,
+                        initialValue: _selectedRelationship,
                         decoration: const InputDecoration(hintText: 'Select'),
                         style: SentraDesign.body(color: SentraDesign.uberBlack),
                         items: _relationships
@@ -199,8 +199,8 @@ class _OnboardingEmergencyContactScreenState
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          Row(
-            children: const [
+          const Row(
+            children: [
               _StepDot(active: false),
               SizedBox(width: 6),
               _StepDot(active: true),

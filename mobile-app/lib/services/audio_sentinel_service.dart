@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:async';
 import 'package:flutter/services.dart';
 import 'package:tflite_flutter/tflite_flutter.dart';
@@ -51,14 +52,14 @@ class AudioSentinelService {
       // 1. Load Model
       _interpreter =
           await Interpreter.fromAsset('assets/sentinel_audio.tflite');
-      print("Audio sentinel model ready");
+      debugPrint("Audio sentinel model ready");
 
       // 2. Load Labels
       final labelData = await rootBundle.loadString('assets/labels.txt');
       _labels = labelData.split('\n');
-      print("Audio sentinel labels loaded: ${_labels.length}");
+      debugPrint("Audio sentinel labels loaded: ${_labels.length}");
     } catch (e) {
-      print("Audio sentinel init failed: $e");
+      debugPrint("Audio sentinel init failed: $e");
     }
   }
 
@@ -175,7 +176,7 @@ class AudioSentinelService {
 
           for (var danger in _dangerKeywords) {
             if (detectedLabel.toLowerCase().contains(danger.toLowerCase())) {
-              print("Danger audio detected: $detectedLabel ($score)");
+              debugPrint("Danger audio detected: $detectedLabel ($score)");
               onDangerDetected?.call(detectedLabel, score);
               return; // Trigger once per chunk
             }
@@ -183,7 +184,7 @@ class AudioSentinelService {
         }
       }
     } catch (e) {
-      print("Inference Error: $e");
+      debugPrint("Inference Error: $e");
     }
   }
 }

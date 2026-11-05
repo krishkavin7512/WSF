@@ -18,10 +18,12 @@ from routes.ai_assistant import router as ai_router
 app = FastAPI(title="Sentra AI Backend", version="1.0")
 
 # --- 1. CONFIGURATION & CORS ---
+# No cookie/session auth is used, so credentials stay off. Wildcard origins with
+# allow_credentials=True makes Starlette reflect ANY Origin as credentialed.
 app.add_middleware(
     CORSMiddleware,
     allow_origins=["*"],
-    allow_credentials=True,
+    allow_credentials=False,
     allow_methods=["*"],
     allow_headers=["*"],
 )

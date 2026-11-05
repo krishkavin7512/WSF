@@ -259,6 +259,8 @@ const MapView: React.FC<MapViewProps> = ({
     return () => {
       map.current?.remove();
       map.current = null;
+      // The next map instance must fire its own 'load' before layer effects run.
+      setMapLoaded(false);
     };
   }, [mapStyle]);
 
@@ -440,9 +442,14 @@ const MapView: React.FC<MapViewProps> = ({
       map.current!.getCanvas().style.cursor = 'pointer';
       const props = e.features?.[0]?.properties;
       if (!props) return;
+      // Build with text nodes, not setHTML: area_name comes from the database.
+      const content = document.createElement('div');
+      const name = document.createElement('strong');
+      name.textContent = String(props.area_name ?? '');
+      content.append(name, document.createElement('br'), `Risk Score: ${props.risk_score}`);
       new mapboxgl.Popup({ closeButton: false, closeOnClick: false })
         .setLngLat(e.lngLat)
-        .setHTML(`<strong>${props.area_name}</strong><br/>Risk Score: ${props.risk_score}`)
+        .setDOMContent(content)
         .addTo(map.current!);
     };
     const onMouseLeave = () => {

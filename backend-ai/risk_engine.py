@@ -268,8 +268,12 @@ class HyderabadRiskEngine:
         Samples every ~100m (≈0.001 deg) and returns aggregated risk.
         """
         if not coordinates:
-            return {"risk_score": 0, "risk_level": "low", "risk_color": "#34C759",
-                    "high_risk_segments": [], "explanation": "No route data"}
+            # Same keys as the normal return — safenav.py indexes
+            # route_risk_score / max_risk_score directly.
+            return {"is_route_safe": True, "route_risk_score": 0.0,
+                    "max_risk_score": 0.0, "risk_level": "low",
+                    "risk_color": "#34C759", "high_risk_segments": [],
+                    "explanation": "No route data", "sampled_points": 0}
 
         hour = datetime.now().hour
         scores = []

@@ -73,7 +73,10 @@ const normalizeIncident = (row: any): Incident => ({
 });
 
 export const useRealtimeIncidents = (supabase: SupabaseClient | null) => {
-  const [incidents, setIncidents] = useState<Incident[]>(mockIncidents);
+  // Mock incidents only when Supabase isn't configured. When it is, start empty:
+  // otherwise the fake Vellore SOS alerts show as live (and stay up if the
+  // fetch fails), matching how useRealtimeLocations handles its demo data.
+  const [incidents, setIncidents] = useState<Incident[]>(supabase ? [] : mockIncidents);
   const [loading, setLoading] = useState<boolean>(!!supabase);
   const [error, setError] = useState<string | null>(null);
 

@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'dart:convert';
 import 'package:http/http.dart' as http;
 import 'package:flutter_dotenv/flutter_dotenv.dart';
@@ -52,10 +53,10 @@ class AiApiService {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         return data['reply'] as String?;
       }
-      print('[AiApiService] /ai/chat error ${response.statusCode}: ${response.body}');
+      debugPrint('[AiApiService] /ai/chat error ${response.statusCode}: ${response.body}');
       return null;
     } catch (e) {
-      print('[AiApiService] /ai/chat exception: $e');
+      debugPrint('[AiApiService] /ai/chat exception: $e');
       return null;
     }
   }
@@ -84,10 +85,10 @@ class AiApiService {
         final data = jsonDecode(response.body) as Map<String, dynamic>;
         return DeterrentData.fromJson(data);
       }
-      print('[AiApiService] /ai/deterrent error ${response.statusCode}: ${response.body}');
+      debugPrint('[AiApiService] /ai/deterrent error ${response.statusCode}: ${response.body}');
       return null;
     } catch (e) {
-      print('[AiApiService] /ai/deterrent exception: $e');
+      debugPrint('[AiApiService] /ai/deterrent exception: $e');
       return null;
     }
   }

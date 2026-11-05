@@ -40,18 +40,27 @@ export const DashboardPage: React.FC = () => {
   const [flyToLocation, setFlyToLocation] = useState<{ lat: number; lng: number } | null>(null);
   const [profiles, setProfiles] = useState<Record<string, { phone?: string; full_name?: string }>>({});
 
+  // Refetch profiles only when the SET of users changes — `displayLocations`
+  // gets a new identity on every realtime position update.
+  const userIdsKey = useMemo(
+    () => Array.from(new Set(displayLocations.map(l => l.user_id))).sort().join(','),
+    [displayLocations]
+  );
+
   useEffect(() => {
-    if (!supabase || displayLocations.length === 0) {
+    if (!supabase || !userIdsKey) {
       setProfiles({});
       return;
     }
-    const ids = displayLocations.map(l => l.user_id);
+    const ids = userIdsKey.split(',');
+    let active = true;
     supabase
       .from('profiles')
       .select('id,full_name,phone')
       .in('id', ids)
       .order('id')
       .then(({ data, error }) => {
+        if (!active) return; // a newer user set superseded this request
         if (error) console.error('profiles fetch error:', error.message);
         const next: Record<string, { phone?: string; full_name?: string }> = {};
         ids.forEach(id => { next[id] = {}; });
@@ -60,7 +69,8 @@ export const DashboardPage: React.FC = () => {
         });
         setProfiles(next);
       });
-  }, [displayLocations, supabase]);
+    return () => { active = false; };
+  }, [userIdsKey, supabase]);
 
 
   const [dynamicZones, setDynamicZones] = useState<DynamicZone[]>([]);
@@ -82,7 +92,11 @@ export const DashboardPage: React.FC = () => {
       .map(i => i.user_id!)
   ), [incidents]);
 
-  const criticalAlertsCount = incidents.filter(i => i.severity === 'high' && i.status === 'open').length;
+  // Synthetic incidents are historical crime seed data (they feed DBSCAN zone
+  // generation), not live SOS events — exclude them from the Critical SOS Alerts feed.
+  const isLiveAlert = (i: typeof incidents[number]) =>
+    i.severity === 'high' && i.status === 'open' && i.source !== 'synthetic';
+  const criticalAlertsCount = incidents.filter(isLiveAlert).length;
   const activeUsersCount = displayLocations.length;
   const usersInDangerCount = 0; // Keeping logic aligned with current capabilities while matching UI
 
@@ -178,7 +192,7 @@ export const DashboardPage: React.FC = () => {
                 <div className="text-sm text-zinc-500">No critical alerts active</div>
               ) : (
                 <div className="space-y-2">
-                  {incidents.filter(i => i.severity === 'high' && i.status === 'open').map(incident => (
+                  {incidents.filter(isLiveAlert).map(incident => (
                     <div key={incident.id} className="rounded border border-red-100 bg-red-50 p-2.5">
                       <div className="text-sm font-medium text-red-800">{incident.notes ?? incident.source ?? 'Alert'}</div>
                       <div className="text-xs text-red-600/80 mt-0.5">

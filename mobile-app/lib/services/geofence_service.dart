@@ -107,8 +107,10 @@ class GeofenceService {
     final String? userId = _supabase.auth.currentUser?.id;
     if (userId != null) {
       _supabase.from('trip_pings').insert({
-        'trip_id':          _activeTripId,
-        'current_location': 'SRID=4326;POINT($lng $lat)',
+        'trip_id':   _activeTripId,
+        'user_id':   userId,
+        'latitude':  lat,
+        'longitude': lng,
       }).catchError((Object e) {});
     }
 
@@ -150,8 +152,10 @@ class GeofenceService {
     double ax, double ay,
     double bx, double by,
   ) {
+    // p*/a*/b* are (lat, lng) pairs, so x is latitude and y is longitude.
+    // A degree of longitude shrinks with the cosine of the LATITUDE (px).
     const double latToM = 111320.0;
-    final double lngToM = 111320.0 * math.cos(py * math.pi / 180.0);
+    final double lngToM = 111320.0 * math.cos(px * math.pi / 180.0);
 
     final double x  = (px - ax) * latToM;
     final double y  = (py - ay) * lngToM;
